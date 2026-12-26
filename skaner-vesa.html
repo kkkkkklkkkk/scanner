@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Сканер веса</title>
+<meta name="claude:search" content="Сканер штрихкодов для телефона: считывает EAN-13 камерой, берёт вес из цифр 9–12 и показывает общую сумму в кг и граммах. Список можно править и копировать.">
+<style>
+:root{--bg:#f5f6f8;--card:#fff;--fg:#17202a;--mut:#667;--ac:#1769e0;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#111418;--card:#1c2127;--fg:#eef;--mut:#9aa;--ac:#4c8ff0;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#111418;--card:#1c2127;--fg:#eef;--mut:#9aa;--ac:#4c8ff0;color-scheme:dark}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px system-ui,sans-serif;padding:12px;max-width:520px;margin:auto}
+.c{background:var(--card);border-radius:12px;padding:12px;margin-bottom:10px}
+#sum{font-size:34px;font-weight:700}
+button,input{font:inherit;border-radius:8px;border:1px solid var(--mut);padding:10px;background:var(--card);color:var(--fg)}
+.p{background:var(--ac);color:#fff;border:0;width:100%;margin-bottom:8px}
+.r{display:flex;gap:8px;align-items:center}.r input{flex:1;min-width:0}
+li{display:flex;gap:8px;align-items:center;margin-bottom:6px}li span{flex:1}small{color:var(--mut);display:block}
+ul{list-style:none;padding:0;margin:0}
+</style></head><body>
+<div class="c"><small>Общий вес · <span id="n">0</span> шт.</small><div id="sum"></div></div>
+<button class="p" id="cam">Включить камеру</button>
+<video id="v" playsinline muted hidden style="width:100%;border-radius:12px"></video><label id="zl" class="r" hidden>Приближение <input id="zoom" type="range"></label><p id="msg" role="status"></p>
+<form class="r c" id="f"><input id="in" inputmode="numeric" placeholder="Ввести 13 цифр"><button>Добавить</button></form>
+<div class="c"><ul id="list"></ul></div>
+<div class="r"><button id="copy">Копировать для Excel</button><button id="clear">Очистить всё</button></div>
+<script src="https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+let codes=[];try{codes=JSON.parse(localStorage.getItem('codes'))||[]}catch(e){}
+const g=c=>+c.substr(8,4);
+const kg=v=>Math.floor(v/1000)+' кг '+String(v%1000).padStart(3,'0')+' г';
+function draw(){
+  $('sum').textContent=kg(codes.reduce((s,c)=>s+g(c),0));$('n').textContent=codes.length;
+  $('list').textContent='';
+  for(let i=codes.length-1;i>=0;i--){
+    const li=document.createElement('li'),s=document.createElement('span'),m=document.createElement('small'),b=document.createElement('button');
+    s.textContent=kg(g(codes[i]));m.textContent=(i+1)+'. '+codes[i];s.append(m);
+    b.textContent='Удалить';b.onclick=()=>{codes.splice(i,1);save()};
+    li.append(s,b);$('list').append(li);
+  }
+}
+function save(){try{localStorage.setItem('codes',JSON.stringify(codes))}catch(e){$('msg').textContent='Список не сохраняется на этом устройстве'}draw()}
+function add(c){
+  if(!/^\d{13}$/.test(c)){$('msg').textContent='Нужно ровно 13 цифр';return false}
+  codes.push(c);$('msg').textContent='Добавлено: '+kg(g(c));save();navigator.vibrate&&navigator.vibrate(80);return true;
+}
+$('f').onsubmit=e=>{e.preventDefault();if(add($('in').value.trim()))$('in').value=''};
+let on=false,stream,track,last='',seen=0,det,zx;
+const cv=document.createElement('canvas');
+function hit(c){const t=Date.now();if(c!==last||t-seen>2000)add(c);last=c;seen=t}
+async function decode(){
+  const v=$('v');
+  if(det){const r=await det.detect(v);if(r.length)hit(r[0].rawValue);return}
+  const w=v.videoWidth,h=Math.floor(v.videoHeight*.5);if(!w)return;
+  cv.width=w;cv.height=h;
+  cv.getContext('2d',{willReadFrequently:true}).drawImage(v,0,(v.videoHeight-h)/2,w,h,0,0,w,h);
+  try{hit(zx.decodeWithState(new ZXing.BinaryBitmap(new ZXing.HybridBinarizer(new ZXing.HTMLCanvasElementLuminanceSource(cv)))).getText())}catch(e){}
+}
+async function loop(){
+  if(!on)return;
+  try{await decode()}catch(e){det=null}
+  setTimeout(loop,100);
+}
+async function init(){
+  try{if('BarcodeDetector' in window&&(await BarcodeDetector.getSupportedFormats()).includes('ean_13'))det=new BarcodeDetector({formats:['ean_13']})}catch(e){}
+  if(window.ZXing){zx=new ZXing.MultiFormatReader();zx.setHints(new Map([[ZXing.DecodeHintType.POSSIBLE_FORMATS,[ZXing.BarcodeFormat.EAN_13]],[ZXing.DecodeHintType.TRY_HARDER,true]]))}
+}
+const ready=init();
+function zoomInit(){
+  const z=track.getCapabilities?.().zoom;$('zl').hidden=!z;if(!z)return;
+  const r=$('zoom'),set=()=>track.applyConstraints({advanced:[{zoom:+r.value}]}).catch(()=>{});
+  r.min=z.min;r.max=Math.min(z.max,6);r.step=z.step||.1;r.value=Math.min(2,r.max);r.oninput=set;set();
+}
+$('cam').onclick=async()=>{
+  $('cam').disabled=true;const v=$('v');
+  try{
+    if(on){on=false;stream.getTracks().forEach(t=>t.stop());v.hidden=true;$('zl').hidden=true}
+    else{
+      await ready;
+      stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}}});
+      track=stream.getVideoTracks()[0];v.srcObject=stream;v.hidden=false;await v.play();
+      track.applyConstraints({advanced:[{focusMode:'continuous'}]}).catch(()=>{});
+      on=true;zoomInit();loop();
+    }
+  }catch(e){stream?.getTracks().forEach(t=>t.stop());v.hidden=true;$('msg').textContent='Камера недоступна. Откройте страницу в Chrome или Safari и разрешите камеру, либо введите код вручную.'}
+  $('cam').textContent=on?'Выключить камеру':'Включить камеру';$('cam').disabled=false;
+};
+$('copy').onclick=async()=>{
+  try{await navigator.clipboard.writeText(codes.join('\n'));$('msg').textContent='Штрихкоды скопированы'}
+  catch(e){$('msg').textContent='Не удалось скопировать'}
+};
+let armed;
+$('clear').onclick=()=>{
+  if(armed){codes=[];save();clearTimeout(armed);armed=0;$('clear').textContent='Очистить всё';return}
+  $('clear').textContent='Нажмите ещё раз';armed=setTimeout(()=>{armed=0;$('clear').textContent='Очистить всё'},3000);
+};
+draw();
+</script></body></html>
