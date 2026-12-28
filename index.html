@@ -22,8 +22,9 @@ ul{list-style:none;padding:0;margin:0}
 <video id="v" playsinline muted hidden style="width:100%;border-radius:12px"></video><label id="zl" class="r" hidden>Приближение <input id="zoom" type="range"></label><p id="msg" role="status"></p>
 <form class="r c" id="f"><input id="in" inputmode="numeric" placeholder="Ввести 13 цифр"><button>Добавить</button></form>
 <div class="c"><ul id="list"></ul></div>
-<div class="r"><button id="copy">Копировать для Excel</button><button id="clear">Очистить всё</button></div>
+<div class="r"><button id="xl">Скачать Excel</button><button id="copy">Копировать коды</button><button id="clear">Очистить всё</button></div>
 <script src="https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script>
 const $=id=>document.getElementById(id);
 let codes=[];try{codes=JSON.parse(localStorage.getItem('codes'))||[]}catch(e){}
@@ -84,6 +85,17 @@ $('cam').onclick=async()=>{
     }
   }catch(e){stream?.getTracks().forEach(t=>t.stop());v.hidden=true;$('msg').textContent='Камера недоступна. Откройте страницу в Chrome или Safari и разрешите камеру, либо введите код вручную.'}
   $('cam').textContent=on?'Выключить камеру':'Включить камеру';$('cam').disabled=false;
+};
+$('xl').onclick=()=>{
+  if(!codes.length){$('msg').textContent='Список пуст';return}
+  if(!window.XLSX){$('msg').textContent='Excel не загрузился. Проверьте интернет и обновите страницу';return}
+  const z='0" кг "000" г"',ws=XLSX.utils.aoa_to_sheet([['Штрихкод','Вес']]);
+  codes.forEach((c,i)=>{const r=i+2;ws['A'+r]={t:'s',v:c};ws['B'+r]={t:'n',v:g(c),f:'VALUE(MID(A'+r+',9,4))',z}});
+  const n=codes.length+2;
+  ws['A'+n]={t:'s',v:'ИТОГО'};ws['B'+n]={t:'n',v:codes.reduce((a,c)=>a+g(c),0),f:'SUM(B2:B'+(n-1)+')',z};
+  ws['!ref']='A1:B'+n;ws['!cols']=[{wch:18},{wch:16}];
+  const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'Вес');
+  XLSX.writeFile(wb,'ves_'+new Date().toLocaleDateString('sv')+'.xlsx');
 };
 $('copy').onclick=async()=>{
   try{await navigator.clipboard.writeText(codes.join('\n'));$('msg').textContent='Штрихкоды скопированы'}
